@@ -1,0 +1,43 @@
+name: PodLab Live iPhone
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  device:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate project
+        run: |
+          xcodebuild -version
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          xcodegen generate
+      - name: Compile phone app and Media Device extension
+        run: |
+          set -eo pipefail
+          xcodebuild -project PodLabLive.xcodeproj -scheme PodLabLive \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tee device.log
+      - name: Package unsigned IPA
+        run: |
+          mkdir Payload
+          app=Payload/PodLabLive.app
+          ditto build/Build/Products/Release-iphoneos/PodLabLive.app "$app"
+          test -x "$app/PodLabLive"
+          ext=$(find "$app" -name PodLabLiveExtension.appex -type d -print -quit)
+          test -n "$ext" && test -x "$ext/PodLabLiveExtension"
+          plutil -lint "$app/Info.plist" "$ext/Info.plist"
+          zip -qry PodLab-Live-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PodLab-Live
+          path: |
+            PodLab-Live-unsigned.ipa
+            device.log
+          retention-days: 7

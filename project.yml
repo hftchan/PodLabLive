@@ -1,0 +1,64 @@
+
+name: PodLabLive
+options:
+  bundleIdPrefix: com.hftchan
+  deploymentTarget:
+    iOS: "27.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "5.0"
+    CLANG_ENABLE_OBJC_ARC: YES
+    TARGETED_DEVICE_FAMILY: "1,2"
+    MARKETING_VERSION: "0.3.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+
+  PodLabLive:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/App
+      - path: Sources/Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hftchan.PodLabLive
+        PRODUCT_NAME: PodLabLive
+        INFOPLIST_FILE: Sources/App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Sources/App/App.entitlements
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/App/App-Bridging-Header.h
+    dependencies:
+      - sdk: AVFoundation.framework
+      - target: PodLabLiveExtension
+        embed: true
+        codeSign: true
+
+  PodLabLiveExtension:
+    type: extensionkit-extension
+    platform: iOS
+    sources:
+      - path: Sources/Extension
+      - path: Sources/Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hftchan.PodLabLive.extension
+        PRODUCT_NAME: PodLabLiveExtension
+        INFOPLIST_FILE: Sources/Extension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Sources/Extension/Extension.entitlements
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Extension/Extension-Bridging-Header.h
+    dependencies:
+      - sdk: MediaDevice.framework
+      - sdk: CoreAudio.framework
+      - sdk: AudioToolbox.framework
+      - sdk: AVFoundation.framework
+      - sdk: Network.framework
+      - sdk: ExtensionFoundation.framework
+
+schemes:
+  PodLabLive:
+    build:
+      targets:
+        PodLabLive: all

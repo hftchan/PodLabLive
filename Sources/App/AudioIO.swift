@@ -1,5 +1,6 @@
 
 import AVFoundation
+import Combine
 import Darwin
 import os
 
@@ -10,11 +11,14 @@ private final class RenderState {
     let interleaved: UnsafeMutablePointer<Float>
     let planar: UnsafeMutablePointer<Float>
     let dsp: OpaquePointer
+    let clip: AVAudioPCMBuffer?
+    var cursor=0
 
-    init(capacity: Int, sampleRate: Double, profile: Int) {
+    init(capacity: Int, sampleRate: Double, clip: AVAudioPCMBuffer?) {
         self.capacity = capacity
         self.sampleRate = sampleRate
-        self.dsp = pod_create(Int32(profile))!
+        self.clip=clip
+        self.dsp = pod_create()!
         interleaved = .allocate(capacity: capacity * 2)
         planar = .allocate(capacity: capacity * 2)
         interleaved.initialize(repeating: 0, count: capacity * 2)
@@ -53,11 +57,65 @@ final class AudioIO: ObservableObject {
     @Published var route = "—"
     @Published var loopback = false
 
-    @Published var profile = UserDefaults.standard.integer(forKey: "profile") {
-        didSet {
-            UserDefaults.standard.set(profile, forKey: "profile")
-            if let render { pod_select(render.dsp, Int32(profile)) }
+    @Published var peaks: [Float] = [0,0]
+    @Published var track = ""
+    @Published var loading = false
+    @Published var local = !AudioIO.hasExtension
+    static let hasExtension = Bundle.main.url(forResource:"PodLabLiveExtension",withExtension:"appex",subdirectory:"Extensions") != nil ||
+        FileManager.default.fileExists(atPath: Bundle.main.bundleURL.appendingPathComponent("Extensions/PodLabLiveExtension.appex").path)
+    private var clip: AVAudioPCMBuffer?
+    private var config: ([Double],Double,Double,Int32)?
+    func configure(_ values:[Double],level:Double,balance:Double,bypass:Bool) {
+        guard values.count==40 else { return }
+        config=(values,level,balance,bypass ? 1 : 0)
+        if let render { pod_set(render.dsp,values,level,balance,bypass ? 1 : 0) }
+    }
+    func switchMode(_ files: Bool) {
+        stop()
+        local=files
+        if !files { _ = MDPLinkReceiver.shared.start() }
+        status=files ? "File player ready" : "Waiting for the extension"
+    }
+    func openFile(_ url: URL) {
+        guard !loading else { return }
+        switchMode(true)
+        loading=true
+        clip=nil
+        track=""
+        Task {
+            do {
+                let result = try await Task.detached(priority:.userInitiated) {
+                    try AudioIO.decode(url)
+                }.value
+                clip=result
+                track=url.lastPathComponent
+                status="Ready to loop"
+            } catch { status="Cannot read this audio file" }
+            loading=false
         }
+    }
+    nonisolated static func decode(_ url:URL) throws -> AVAudioPCMBuffer {
+        let access=url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        let file=try AVAudioFile(forReading:url)
+        let input=file.processingFormat
+        guard file.length>0, input.channelCount<=2, input.sampleRate<=192000,
+              let fmt=AVAudioFormat(standardFormatWithSampleRate:48000,channels:2),
+              let converter=AVAudioConverter(from:input,to:fmt),
+              let output=AVAudioPCMBuffer(pcmFormat:fmt,frameCapacity:48000*60),
+              let chunk=AVAudioPCMBuffer(pcmFormat:input,frameCapacity:8192)
+        else { throw CocoaError(.fileReadCorruptFile) }
+        var failure:NSError?
+        let result=converter.convert(to:output,error:&failure) { amount, state in
+            do {
+                try file.read(into:chunk,frameCount:min(amount,chunk.frameCapacity))
+                if chunk.frameLength>0 { state.pointee = .haveData; return chunk }
+            } catch { state.pointee = .noDataNow; return nil }
+            state.pointee = .endOfStream
+            return nil
+        }
+        guard result != .error, output.frameLength>0 else { throw CocoaError(.fileReadCorruptFile) }
+        return output
     }
 
     private var interrupted = false
@@ -65,7 +123,7 @@ final class AudioIO: ObservableObject {
     private var observers: [NSObjectProtocol] = []
 
     private init() {
-        if !MDPLinkReceiver.shared.start() {
+        if local { status="File player ready" } else if !MDPLinkReceiver.shared.start() {
             status = "Cannot open the listening socket"
         }
 
@@ -108,7 +166,7 @@ final class AudioIO: ObservableObject {
         case .ended:
             interrupted = false
             let resume = AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume)
-            if resume && hasPeer { start() }
+            if resume && !local && hasPeer { start() }
         @unknown default:
             interrupted = false
         }
@@ -126,6 +184,7 @@ final class AudioIO: ObservableObject {
 
 
     private func followPeer() {
+        guard !local else { return }
         let alive = running && engine.isRunning
 
         if hasPeer && !alive {
@@ -143,7 +202,8 @@ final class AudioIO: ObservableObject {
         guard !loopback else { status = "Choose headphones as output"; return }
         stop(keepListening: true)
 
-        if !MDPLinkReceiver.shared.listening {
+        guard !local || clip != nil else { status="Choose an audio file"; return }
+        if !local && !MDPLinkReceiver.shared.listening {
             guard MDPLinkReceiver.shared.start() else {
                 status = "Cannot open the listening socket"
                 return
@@ -152,9 +212,11 @@ final class AudioIO: ObservableObject {
 
         let session = AVAudioSession.sharedInstance()
         do {
+            if local { try session.setCategory(.playback) } else {
             try session.setCategory(.playAndRecord, mode: .default,
                                     options: [.defaultToSpeaker, .mixWithOthers,
                                               .allowBluetoothA2DP])
+            }
             try session.setPreferredSampleRate(48000)
             try session.setPreferredIOBufferDuration(0.005)
             try session.setActive(true)
@@ -168,13 +230,14 @@ final class AudioIO: ObservableObject {
         }
 
         let sr = session.sampleRate > 0 ? session.sampleRate : 48000
-        guard session.currentRoute.outputs.contains(where: { $0.portType == .bluetoothA2DP }) else {
+        guard session.currentRoute.outputs.contains(where: { $0.portType == .bluetoothA2DP || (local && $0.portType == .headphones) }) else {
             status = "Select Bluetooth headphones first"
             try? session.setActive(false)
             return
         }
 
-        let state = RenderState(capacity: Self.capacity, sampleRate: 48000, profile: profile)
+        let state = RenderState(capacity: Self.capacity, sampleRate: 48000, clip: local ? clip : nil)
+        if let (v,g,b,off)=config { pod_set(state.dsp,v,g,b,off) }
 
         render = state
 
@@ -186,6 +249,14 @@ final class AudioIO: ObservableObject {
             let p = state.planar
             let s = state.interleaved
 
+            if let audio=state.clip, let data=audio.floatChannelData {
+                for i in 0..<n {
+                    p[i]=data[0][state.cursor]
+                    p[n+i]=data[1][state.cursor]
+                    state.cursor+=1
+                    if state.cursor==Int(audio.frameLength) { state.cursor=0 }
+                }
+            } else {
             _ = MDPLinkReceiver.shared.readInterleaved(s, frames: UInt32(n))
 
             for i in 0..<n {
@@ -193,6 +264,7 @@ final class AudioIO: ObservableObject {
                 p[n + i] = s[i * 2 + 1]
             }
 
+            }
             pod_process(state.dsp, p, Int32(n))
 
             if abl.count >= 2,
@@ -239,7 +311,7 @@ final class AudioIO: ObservableObject {
         running = true
         interrupted = false
         sampleRate = sr
-        status = "Playing through Bluetooth"
+        status = local ? "Looping preview" : "Playing through Bluetooth"
         refreshRoute()
         log.notice("start sr=\(sr) route=\(self.route, privacy: .private)")
     }
@@ -253,12 +325,15 @@ final class AudioIO: ObservableObject {
 
         render = nil
         if running { running = false }
-        let idle = hasPeer ? "Stopped" : "Waiting for the extension"
+        peaks=[0,0]
+        let idle = local ? "File player ready" : hasPeer ? "Stopped" : "Waiting for the extension"
         if status != idle { status = idle }
     }
 
 
     func tick() {
+        if let render { peaks=[pod_peak(render.dsp,0),pod_peak(render.dsp,1)] }
+        if local { refreshRoute(); return }
         let link = MDPLinkReceiver.shared
 
         let nowListening = link.listening
@@ -289,7 +364,7 @@ final class AudioIO: ObservableObject {
         let nowLoop = outs.contains {
             $0.portName.localizedCaseInsensitiveContains("PodLab Live")
         }
-        if running && (nowLoop || !outs.contains(where: { $0.portType == .bluetoothA2DP })) {
+        if running && (nowLoop || !outs.contains(where: { $0.portType == .bluetoothA2DP || (local && $0.portType == .headphones) })) {
             stop(keepListening: true)
             status = "Bluetooth output lost"
         }

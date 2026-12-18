@@ -12,8 +12,8 @@ settings:
     SWIFT_VERSION: "5.0"
     CLANG_ENABLE_OBJC_ARC: YES
     TARGETED_DEVICE_FAMILY: "1,2"
-    MARKETING_VERSION: "0.3.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.4.0"
+    CURRENT_PROJECT_VERSION: "2"
 
 targets:
 
@@ -22,6 +22,8 @@ targets:
     platform: iOS
     sources:
       - path: Sources/App
+      - path: Presets
+        buildPhase: resources
       - path: Sources/Shared
     settings:
       base:

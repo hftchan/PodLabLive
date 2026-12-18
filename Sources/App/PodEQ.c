@@ -80,7 +80,7 @@ static double process(Bank *b,int ch,double x){
 }
 float pod_peak(PodEQ *eq,int ch){ return atomic_exchange(&eq->peak[ch==1],0); }
 void pod_process(PodEQ *eq,float *planar,int frames){
-    enum { duration=960 };
+    const int duration=960;
     if(!eq->fade && (atomic_load(&eq->middle)&4)){
         eq->read=atomic_exchange(&eq->middle,eq->read)&3;
         Bank *next=&eq->bank[1-eq->active];

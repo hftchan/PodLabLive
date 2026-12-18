@@ -1,0 +1,16 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+<linearGradient id="shell" x2="0" y2="1"><stop stop-color="#424543"/><stop offset="1" stop-color="#191c1d"/></linearGradient>
+<linearGradient id="glass" x2="0" y2="1"><stop stop-color="#0b1716"/><stop offset="1" stop-color="#22392e"/></linearGradient>
+<linearGradient id="key" x2="0" y2="1"><stop stop-color="#fff4d3"/><stop offset="1" stop-color="#c3b593"/></linearGradient>
+<g id="rail"><rect x="-26" y="520" width="52" height="335" rx="26" fill="#51514a"/><rect x="-26" y="513" width="52" height="335" rx="26" fill="#0f1111"/></g>
+<g id="tab"><rect x="-82" y="-46" width="164" height="133" rx="24" fill="#0f1111"/><rect x="-82" y="-58" width="164" height="116" rx="24"/><path d="M-81 0H81" stroke="#342f29" stroke-width="14"/></g>
+</defs>
+<rect width="1024" height="1024" fill="url(#shell)"/>
+<rect x="112" y="144" width="800" height="311" rx="62" fill="#666459"/>
+<rect x="112" y="135" width="800" height="311" rx="62" fill="url(#glass)" stroke="#101514" stroke-width="22"/>
+<path d="M195 295H829M355 162V416M512 162V416M669 162V416" stroke="#335245" stroke-width="5"/>
+<path d="M187 300H304L365 230L448 365L545 193L633 328L689 281H837" fill="none" stroke="#9bf4bd" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+<use xlink:href="#rail" x="262"/><use xlink:href="#rail" x="512"/><use xlink:href="#rail" x="762"/>
+<use xlink:href="#tab" x="262" y="649" fill="url(#key)"/><use xlink:href="#tab" x="512" y="759" fill="#ff973e"/><use xlink:href="#tab" x="762" y="586" fill="url(#key)"/>
+</svg>

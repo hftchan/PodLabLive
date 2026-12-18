@@ -16,6 +16,7 @@
 
 import Foundation
 import MediaDevice
+import ExtensionFoundation
 import Network
 import UniformTypeIdentifiers
 import os

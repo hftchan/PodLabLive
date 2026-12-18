@@ -76,6 +76,8 @@ struct Console: View {
     @StateObject private var deck=Deck()
     @StateObject private var io=AudioIO.shared
     @State private var index=0
+    @State private var dragStart: Double?
+    @State private var removeName: String?
     @State private var page=0
     @State private var picker=false
     @State private var music=false
@@ -129,12 +131,15 @@ struct Console: View {
         .foregroundStyle(paper)
         .background(LinearGradient(colors:[Color(white:0.18),Color(white:0.065)],startPoint:.top,endPoint:.bottom).ignoresSafeArea())
         .onReceive(timer) { _ in io.tick() }
+        .confirmationDialog("Delete saved preset?",isPresented:Binding(get:{removeName != nil},set:{if !$0 { removeName=nil }}),presenting:removeName) { value in
+            Button("Delete " + value,role:.destructive) { deck.library.saved.removeAll { $0.name==value } }
+        }
         .alert("Save preset",isPresented:$save) {
             TextField("Name",text:$name)
             Button("Save"){ deck.save(name) }
             Button("Cancel",role:.cancel){}
         } message: { Text("Reusing a saved name updates that copy.") }
-        .alert("Import failed",isPresented:Binding(get:{ !error.isEmpty },set:{ if !$0 { error="" } })) { Button("OK"){} } message:{ Text(error) }
+        .alert("File error",isPresented:Binding(get:{ !error.isEmpty },set:{ if !$0 { error="" } })) { Button("OK"){} } message:{ Text(error) }
         .alert("PodLab Live",isPresented:$help) { Button("OK"){} } message:{
             Text("Keep AirPods EQ on Recommended. Files loops up to the first minute of your own audio. Live requires an installed, provisioned extension and Bluetooth headphones. Choose PodLab Live in Control Center. LiveContainer supports Files only. A/B swaps two independent settings. EQ Off keeps preamp and balance. Meters show output peaks, not ear volume.")
         }
@@ -195,9 +200,17 @@ struct Console: View {
                             Text(patch.bands[i].label).lineLimit(1).minimumScaleFactor(0.5)
                         }.font(.system(size:11,weight:.bold,design:.monospaced)).frame(maxWidth:.infinity)
                             .foregroundStyle(index==i ? amber:paper).opacity(patch.bands[i].on ? 1:0.4)
-                    }.accessibilityLabel("Band \(i+1), \(patch.bands[i].label), \(patch.bands[i].gain) dB")
+                    }
+                    .simultaneousGesture(DragGesture(minimumDistance:4).onChanged { value in
+                        if dragStart==nil { dragStart=patch.bands[i].gain; index=i }
+                        let delta=Double(value.translation.height)/3.3
+                        let valueDB=((dragStart ?? 0)-delta)*10
+                        deck.library.current.bands[i].gain=min(12,max(-12,valueDB.rounded()/10))
+                    }.onEnded { _ in dragStart=nil })
+                    .accessibilityLabel("Band \(i+1), \(patch.bands[i].label), \(patch.bands[i].gain) dB")
                 }
             }
+            Text("Tap a band or drag its fader. Use the controls below for fine adjustments.").font(.caption).foregroundStyle(.secondary)
             BandControls(band:$deck.library.current.bands[index],number:index+1)
                 .id(index)
             Button("Reset all bands") { deck.load(.flat) }
@@ -211,6 +224,8 @@ struct Console: View {
             HStack { Button("Vocals buried"){deck.tune(1600,1)}; Button("Too forward"){deck.tune(2400,-1)} }
             HStack { Button("Sharp S sounds"){deck.tune(6200,-1)}; Button("Too dull"){deck.tune(6500,0.5)} }
             Button("Undo / redo tuning"){deck.revert()}
+            Button("Copy current mix to " + (deck.library.sideB ? "A" : "B")) { deck.library.other=patch }
+            Text("Copy before tuning, then use A ⇄ B to compare.").font(.caption)
             Divider()
             Toggle("Auto headroom",isOn:$deck.library.current.auto)
             Text("Red preamp indicates possible clipping. Auto lowers gain when filters overlap.").font(.caption)
@@ -229,7 +244,7 @@ struct Console: View {
                 HStack {
                     Button(p.name){deck.load(p)}
                     Spacer()
-                    Button(role:.destructive) { deck.library.saved.removeAll { $0.name==p.name } } label:{Image(systemName:"trash")}
+                    Button(role:.destructive) { removeName=p.name } label:{Image(systemName:"trash")}
                 }
             }
             Divider()

@@ -60,7 +60,7 @@ final class AudioIO: ObservableObject {
     @Published var peaks: [Float] = [0,0]
     @Published var track = ""
     @Published var loading = false
-    @Published var local = !AudioIO.hasExtension
+    @Published var local = true
     static let hasExtension = Bundle.main.url(forResource:"PodLabLiveExtension",withExtension:"appex",subdirectory:"Extensions") != nil ||
         FileManager.default.fileExists(atPath: Bundle.main.bundleURL.appendingPathComponent("Extensions/PodLabLiveExtension.appex").path)
     private var clip: AVAudioPCMBuffer?
@@ -73,7 +73,7 @@ final class AudioIO: ObservableObject {
     func switchMode(_ files: Bool) {
         stop()
         local=files
-        if !files { _ = MDPLinkReceiver.shared.start() }
+        if !files && !MDPLinkReceiver.shared.start() { status="Cannot open the listening socket";return }
         status=files ? "File player ready" : "Waiting for the extension"
     }
     func openFile(_ url: URL) {
@@ -123,9 +123,7 @@ final class AudioIO: ObservableObject {
     private var observers: [NSObjectProtocol] = []
 
     private init() {
-        if local { status="File player ready" } else if !MDPLinkReceiver.shared.start() {
-            status = "Cannot open the listening socket"
-        }
+        status="File player ready"
 
         observeSession()
     }
@@ -321,7 +319,7 @@ final class AudioIO: ObservableObject {
         if let src = node { engine.detach(src) }
         node = nil
         try? AVAudioSession.sharedInstance().setActive(false)
-        if !keepListening { MDPLinkReceiver.shared.stop() }
+        if !keepListening && !local { MDPLinkReceiver.shared.stop() }
 
         render = nil
         if running { running = false }

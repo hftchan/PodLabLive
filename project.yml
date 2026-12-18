@@ -29,6 +29,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hftchan.PodLabLive
         PRODUCT_NAME: PodLabLive
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: Sources/App/Info.plist
         CODE_SIGN_ENTITLEMENTS: Sources/App/App.entitlements
         SWIFT_OBJC_BRIDGING_HEADER: Sources/App/App-Bridging-Header.h
